@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>APEX RUN — Multiplayer Parkour</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  background:#000; overflow:hidden;
+  font-family:'Courier New',monospace;
+  touch-action:none;
+  -webkit-user-select:none; user-select:none;
+}
+canvas { display:block; width:100vw; height:100vh; }
+
+#hud {
+  position:fixed; top:0; left:0; right:0;
+  display:flex; justify-content:space-between; align-items:flex-start;
+  padding:14px 18px; pointer-events:none; z-index:10;
+  background:linear-gradient(to bottom,rgba(0,0,0,0.6),transparent);
+}
+.stat { color:#fff; font-size:9px; letter-spacing:3px; text-transform:uppercase; opacity:.85; }
+.stat span { display:block; font-size:26px; font-weight:900; letter-spacing:1px; color:#00ffcc; text-shadow:0 0 18px #00ffcc99; line-height:1.1; }
+
+#speedBar {
+  position:fixed; top:0; left:0; height:3px;
+  background:linear-gradient(to right,#00ffcc,#ff00aa);
+  z-index:11; pointer-events:none; transition:width 0.2s;
+  box-shadow:0 0 8px #00ffccaa;
+}
+
+/* ---- MULTIPLAYER ONLINE PANEL ---- */
+#onlinePanel {
+  position:fixed; top:60px; right:14px;
+  display:flex; flex-direction:column; gap:5px;
+  pointer-events:none; z-index:10;
+}
+.online-pill {
+  background:rgba(0,0,0,0.55); border:1px solid rgba(0,255,204,0.25);
+  padding:4px 10px; font-size:9px; letter-spacing:2px;
+  color:#00ffcc; text-transform:uppercase; text-align:right;
+  border-radius:2px; white-space:nowrap;
+}
+#pingEl { color:#556; font-size:8px; letter-spacing:1px; text-align:right; padding-right:2px; }
+
+/* ---- OVERLAY ---- */
+#overlay {
+  position:fixed; inset:0; display:flex; flex-direction:column;
+  align-items:center; justify-content:center;
+  background:rgba(2,2,18,0.95); z-index:20; gap:12px;
+  backdrop-filter:blur(4px);
+}
+#overlay.hidden { display:none; }
+#overlay h1 {
+  font-size:clamp(32px,9vw,72px); color:#fff;
+  letter-spacing:10px; text-transform:uppercase; font-weight:900;
+  text-shadow:0 0 40px #00ffcc44;
+}
+#overlay h1 em { color:#00ffcc; font-style:normal; text-shadow:0 0 30px #00ffcc; }
+.sub { color:#556; font-size:10px; letter-spacing:3px; text-align:center; line-height:2.2; text-transform:uppercase; }
+
+/* NAME INPUT */
+#nameBox {
+  display:flex; flex-direction:column; align-items:center; gap:8px;
+  background:rgba(0,255,204,0.04); border:1px solid rgba(0,255,204,0.2);
+  padding:18px 28px;
+}
+#nameBox label { color:#556; font-size:9px; letter-spacing:3px; text-transform:uppercase; }
+#nameInput {
+  background:transparent; border:none; border-bottom:1px solid #00ffcc44;
+  color:#00ffcc; font-size:18px; font-family:'Courier New',monospace;
+  text-align:center; width:180px; outline:none; padding:4px 0;
+  letter-spacing:3px; text-transform:uppercase;
+}
+#nameInput::placeholder { color:#334; }
+
+#scoreBoard { background:rgba(0,255,204,0.06); border:1px solid rgba(0,255,204,0.2); padding:14px 32px; text-align:center; display:none; }
+#scoreBoard p { color:#aaa; font-size:10px; letter-spacing:3px; }
+#scoreBoard b { color:#00ffcc; font-size:22px; display:block; margin-top:4px; }
+.chint { color:#334; font-size:10px; letter-spacing:2px; text-align:center; line-height:2; margin-top:4px; }
+#startBtn {
+  margin-top:6px; padding:14px 48px; background:transparent;
+  border:2px solid #00ffcc; color:#00ffcc; font-size:12px;
+  letter-spacing:5px; text-transform:uppercase; cursor:pointer;
+  font-family:'Courier New',monospace; transition:.2s; pointer-events:all;
+}
+#startBtn:hover, #startBtn:active { background:#00ffcc; color:#000; }
+
+/* CONNECTION STATUS */
+#connStatus {
+  font-size:9px; letter-spacing:2px; text-transform:uppercase;
+  padding:5px 14px; border-radius:2px;
+}
+#connStatus.connecting { color:#ff9900; border:1px solid #ff990044; }
+#connStatus.connected  { color:#00ffcc; border:1px solid #00ffcc44; }
+#connStatus.offline    { color:#ff4444; border:1px solid #ff444444; }
+
+/* ---- LEADERBOARD ---- */
+#leaderboard {
+  position:fixed; top:60px; left:14px;
+  pointer-events:none; z-index:10;
+  background:rgba(0,0,0,0.5); border:1px solid rgba(0,255,204,0.15);
+  padding:8px 12px; min-width:150px; display:none;
+}
+#leaderboard .lb-title { color:#334; font-size:8px; letter-spacing:3px; text-transform:uppercase; margin-bottom:6px; }
+.lb-row { display:flex; justify-content:space-between; gap:16px; font-size:9px; letter-spacing:1px; margin-bottom:3px; }
+.lb-name { color:#888; text-transform:uppercase; overflow:hidden; max-width:80px; text-overflow:ellipsis; white-space:nowrap; }
+.lb-score { color:#00ffcc; font-weight:bold; }
+.lb-row.me .lb-name { color:#00ffcc; }
+
+/* ---- CONTROLS ---- */
+#controls {
+  position:fixed; bottom:0; left:0; right:0; height:190px;
+  display:flex; pointer-events:none; z-index:10;
+}
+#leftZone { flex:1; display:flex; align-items:flex-end; justify-content:flex-start; padding-left:24px; padding-bottom:28px; pointer-events:all; }
+#rightZone { width:170px; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; padding-bottom:28px; gap:14px; pointer-events:all; }
+.joyBase {
+  width:110px; height:110px; border-radius:50%;
+  background:rgba(0,255,204,0.04); border:2px solid rgba(0,255,204,0.2);
+  position:relative; display:flex; align-items:center; justify-content:center;
+  box-shadow:0 0 20px rgba(0,255,204,0.08);
+}
+.joyKnob {
+  width:46px; height:46px; border-radius:50%;
+  background:radial-gradient(circle at 35% 35%,#00ffdd,#008866);
+  border:2px solid #00ffcc; position:absolute; pointer-events:none;
+  box-shadow:0 0 12px #00ffcc66;
+}
+.joyLabel { position:absolute; bottom:-22px; font-size:8px; letter-spacing:2px; color:#00ffcc44; text-transform:uppercase; }
+#jumpBtn {
+  width:78px; height:78px; border-radius:50%;
+  background:rgba(0,255,204,0.1); border:2px solid #00ffcc;
+  color:#00ffcc; font-size:10px; letter-spacing:2px; font-weight:bold;
+  text-transform:uppercase; display:flex; align-items:center; justify-content:center;
+  cursor:pointer; -webkit-tap-highlight-color:transparent; user-select:none;
+  font-family:'Courier New',monospace; box-shadow:0 0 20px rgba(0,255,204,0.15);
+  transition:.1s;
+}
+#jumpBtn:active { background:rgba(0,255,204,0.35); transform:scale(0.93); }
+
+#flash { position:fixed; inset:0; pointer-events:none; z-index:15; opacity:0; transition:opacity .08s; }
+#flash.red  { background:rgba(255,40,40,0.4);  opacity:1; }
+#flash.cyan { background:rgba(0,255,180,0.22); opacity:1; }
+</style>
+</head>
+<body>
+
+<div id="overlay">
+  <h1>APEX <em>RUN</em></h1>
+  <p class="sub">Multiplayer Parkour · Don't fall into the void</p>
+
+  <div id="nameBox">
+    <label>Your Name</label>
+    <input id="nameInput" maxlength="12" placeholder="PLAYER" autocomplete="off" spellcheck="false"/>
+  </div>
+
+  <div id="scoreBoard">
+    <p>SCORE</p><b id="sbScore">0</b>
+    <p style="margin-top:8px">BEST</p><b id="sbBest">0</b>
+  </div>
+  <p class="chint" id="chint">JOYSTICK — MOVE ALL DIRECTIONS&nbsp;|&nbsp;JUMP — LEAP / DOUBLE JUMP<br>KEYBOARD: WASD / ARROWS + SPACE</p>
+  <div id="connStatus" class="connecting">Connecting…</div>
+  <button id="startBtn">START GAME</button>
+</div>
+
+<div id="speedBar" style="width:0%"></div>
+<div id="hud">
+  <div class="stat">Score<span id="scoreVal">0</span></div>
+  <div class="stat" style="text-align:center">Distance<span id="distVal">0m</span></div>
+  <div class="stat" style="text-align:right">Best<span id="bestVal">0</span></div>
+</div>
+
+<!-- Online players count + ping -->
+<div id="onlinePanel">
+  <div class="online-pill">🟢 <span id="onlineCount">1</span> Online</div>
+  <div id="pingEl">Ping: --ms</div>
+</div>
+
+<!-- Live leaderboard -->
+<div id="leaderboard">
+  <div class="lb-title">🏆 Leaderboard</div>
+  <div id="lbRows"></div>
+</div>
+
+<div id="flash"></div>
+<canvas id="c"></canvas>
+
+<div id="controls">
+  <div id="leftZone">
+    <div class="joyBase" id="joyBase">
+      <div class="joyKnob" id="joyKnob"></div>
+      <span class="joyLabel">MOVE</span>
+    </div>
+  </div>
+  <div id="rightZone">
+    <div id="jumpBtn">JUMP</div>
+  </div>
+</div>
+
+<!-- Socket.io (loaded from your server) -->
+<script src="/socket.io/socket.io.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+'use strict';
+
+// ===========================
+//   MULTIPLAYER CONFIG
+// ===========================
+// Change this to your Render.com server URL after deployment:
+// const SERVER_URL = 'https://your-app.onrender.com';
+// For local testing leave it blank (same origin):
+const SERVER_URL = '';
+
+// ===========================
+//   MULTIPLAYER STATE
+// ===========================
+let myId = null;
+let myName = 'PLAYER';
+const remotePlayers = {}; // id -> { group, nameTag, data }
+let socket = null;
+let pingStart = 0, pingMs = 0;
+let isConnected = false;
+
+// Player colors for others (cycle through)
+const PLAYER_COLORS = [0xff6600, 0xff00aa, 0xffff00, 0x8800ff, 0xff3333, 0x00aaff, 0xff8800];
+let colorIndex = 0;
+function nextColor(){ return PLAYER_COLORS[colorIndex++ % PLAYER_COLORS.length]; }
+
+// ===========================
+//   AUDIO
+// ===========================
+let actx = null;
+function ensureAudio() {
+  if (!actx) actx = new (window.AudioContext||window.webkitAudioContext)();
+  if (actx.state==='suspended') actx.resume();
+}
+function tone(freq, type, dur, vol, freqEnd) {
+  if (!actx) return;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.connect(g); g.connect(actx.destination);
+  o.type = type; o.frequency.setValueAtTime(freq, actx.currentTime);
+  if (freqEnd) o.frequency.exponentialRampToValueAtTime(freqEnd, actx.currentTime+dur);
+  g.gain.setValueAtTime(vol, actx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime+dur);
+  o.start(); o.stop(actx.currentTime+dur);
+}
+function noise(dur, vol, lpFreq) {
+  if (!actx) return;
+  const n = Math.floor(actx.sampleRate*dur);
+  const buf = actx.createBuffer(1,n,actx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i=0;i<n;i++) d[i]=Math.random()*2-1;
+  const src = actx.createBufferSource(); src.buffer=buf;
+  const f = actx.createBiquadFilter(); f.type='lowpass'; f.frequency.value=lpFreq||300;
+  const g = actx.createGain(); g.gain.setValueAtTime(vol,actx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.0001,actx.currentTime+dur);
+  src.connect(f); f.connect(g); g.connect(actx.destination);
+  src.start(); src.stop(actx.currentTime+dur);
+}
+const SFX = {
+  jump()      { ensureAudio(); tone(300,'square',.18,.22,600); tone(150,'sine',.15,.1); },
+  dblJump()   { ensureAudio(); tone(500,'square',.2,.25,1000); tone(250,'triangle',.18,.12,500); },
+  land()      { ensureAudio(); noise(.1,.2,250); tone(100,'sine',.12,.18,60); },
+  score()     { ensureAudio(); tone(660,'triangle',.12,.12,800); setTimeout(()=>tone(880,'triangle',.1,.1,1100),80); },
+  milestone() { ensureAudio(); [440,550,660,880].forEach((f,i)=>setTimeout(()=>tone(f,'triangle',.15,.15,f*1.5),i*65)); },
+  death()     { ensureAudio(); tone(220,'sawtooth',.5,.3,80); noise(.3,.3,200); },
+  danger()    { ensureAudio(); tone(440,'sawtooth',.15,.25,330); },
+  step()      { ensureAudio(); noise(.05,.07,200); },
+  join()      { ensureAudio(); tone(400,'triangle',.15,.1,600); },
+};
+
+// ===========================
+//   RENDERER
+// ===========================
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true, powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.setClearColor(0x02020f);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x02020f, 0.015);
+
+const camera = new THREE.PerspectiveCamera(65, innerWidth/innerHeight, 0.1, 300);
+camera.position.set(0,6,-14);
+camera.lookAt(0,0,0);
+
+// ===========================
+//   LIGHTS
+// ===========================
+scene.add(new THREE.AmbientLight(0x0d1a33,1.3));
+
+const dirLight = new THREE.DirectionalLight(0x6688ff,1.5);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.set(2048,2048);
+dirLight.shadow.camera.near = 0.5; dirLight.shadow.camera.far = 150;
+dirLight.shadow.camera.left = dirLight.shadow.camera.bottom = -40;
+dirLight.shadow.camera.right = dirLight.shadow.camera.top   =  40;
+dirLight.shadow.bias = -0.001;
+scene.add(dirLight);
+
+const pLight = new THREE.PointLight(0x00ffcc, 5, 16);
+scene.add(pLight);
+const underLight = new THREE.PointLight(0xff4400, 0.4, 50);
+underLight.position.set(0,-15,0); scene.add(underLight);
+
+// ===========================
+//   BACKGROUND
+// ===========================
+{
+  const N=1800, p=new Float32Array(N*3), s=new Float32Array(N);
+  for (let i=0;i<N;i++){
+    p[i*3]=(Math.random()-.5)*700; p[i*3+1]=(Math.random()-.5)*300; p[i*3+2]=(Math.random()-.5)*700;
+    s[i]=Math.random()*1.4+0.2;
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(p,3));
+  const mat=new THREE.PointsMaterial({color:0xffffff,size:0.5,transparent:true,opacity:0.75,sizeAttenuation:true});
+  scene.add(new THREE.Points(g,mat));
+}
+[[0x0033ff,60,20,300],[0xff0055,-70,10,280],[0x00ffcc,20,-8,320]].forEach(([c,x,y,z])=>{
+  const m=new THREE.Mesh(
+    new THREE.PlaneGeometry(100,60),
+    new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:0.035,side:THREE.DoubleSide,depthWrite:false})
+  );
+  m.position.set(x,y,z); m.rotation.y=Math.PI/5; scene.add(m);
+});
+const gridHelper = new THREE.GridHelper(200,40,0x001122,0x001122);
+gridHelper.position.y=-18; scene.add(gridHelper);
+
+// ===========================
+//   MATERIALS
+// ===========================
+const M = {
+  plat:     new THREE.MeshStandardMaterial({color:0x0a0a22,roughness:0.5,metalness:0.75}),
+  platEdge: new THREE.MeshStandardMaterial({color:0x00ffcc,emissive:0x00ffcc,emissiveIntensity:1.3,roughness:0.2}),
+  danger:   new THREE.MeshStandardMaterial({color:0x220000,emissive:0xff1100,emissiveIntensity:1.0,roughness:0.4}),
+  dangEdge: new THREE.MeshStandardMaterial({color:0xff2200,emissive:0xff2200,emissiveIntensity:2.2,roughness:0.2}),
+  move:     new THREE.MeshStandardMaterial({color:0x001133,emissive:0x0066ff,emissiveIntensity:0.6,roughness:0.4}),
+  moveEdge: new THREE.MeshStandardMaterial({color:0x0099ff,emissive:0x0099ff,emissiveIntensity:1.8,roughness:0.2}),
+};
+
+// ===========================
+//   LOCAL PLAYER MESH
+// ===========================
+const playerGroup = new THREE.Group();
+scene.add(playerGroup);
+
+function box(w,h,d,mat){ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat); m.castShadow=true; return m; }
+const pMat  = new THREE.MeshStandardMaterial({color:0x00ffdd,emissive:0x00ccaa,emissiveIntensity:0.7,roughness:0.2,metalness:0.8});
+const pMat2 = new THREE.MeshStandardMaterial({color:0x004433,roughness:0.6,metalness:0.4});
+const headMat=new THREE.MeshStandardMaterial({color:0x00ffee,emissive:0x00aabb,emissiveIntensity:0.5,roughness:0.2,metalness:0.8});
+const eyeMat =new THREE.MeshBasicMaterial({color:0xffffff});
+
+const body=box(0.56,0.9,0.46,pMat); playerGroup.add(body);
+const head=box(0.44,0.44,0.44,headMat); head.position.y=0.67; playerGroup.add(head);
+const eyeL=new THREE.Mesh(new THREE.SphereGeometry(0.07,6,6),eyeMat); eyeL.position.set(-0.12,0.67,0.22);
+const eyeR=new THREE.Mesh(new THREE.SphereGeometry(0.07,6,6),eyeMat); eyeR.position.set( 0.12,0.67,0.22);
+playerGroup.add(eyeL,eyeR);
+const legL=box(0.18,0.38,0.18,pMat2); legL.position.set(-0.18,-0.64,0); playerGroup.add(legL);
+const legR=box(0.18,0.38,0.18,pMat2); legR.position.set( 0.18,-0.64,0); playerGroup.add(legR);
+const armL=box(0.15,0.36,0.15,pMat2); armL.position.set(-0.38,0.02,0); playerGroup.add(armL);
+const armR=box(0.15,0.36,0.15,pMat2); armR.position.set( 0.38,0.02,0); playerGroup.add(armR);
+
+// Trail
+const TRAIL_LEN=45;
+const trailBuf=[];
+const trailPosArr=new Float32Array(TRAIL_LEN*3);
+const trailGeo=new THREE.BufferGeometry();
+trailGeo.setAttribute('position',new THREE.BufferAttribute(trailPosArr,3));
+scene.add(new THREE.Line(trailGeo,new THREE.LineBasicMaterial({color:0x00ffcc,transparent:true,opacity:0.22})));
+
+// Jump burst particles
+const BURST=20;
+const burstPosArr=new Float32Array(BURST*3);
+const burstGeo=new THREE.BufferGeometry();
+burstGeo.setAttribute('position',new THREE.BufferAttribute(burstPosArr,3));
+const burstMat=new THREE.PointsMaterial({color:0x00ffcc,size:0.22,transparent:true,opacity:0});
+scene.add(new THREE.Points(burstGeo,burstMat));
+let burstTimer=0;
+
+function doBurst(x,y,z){
+  for(let i=0;i<BURST;i++){
+    const a=Math.random()*Math.PI*2, r=Math.random()*0.8;
+    burstPosArr[i*3]=x+Math.cos(a)*r;
+    burstPosArr[i*3+1]=y+Math.random()*0.6;
+    burstPosArr[i*3+2]=z+Math.sin(a)*r;
+  }
+  burstGeo.attributes.position.needsUpdate=true;
+  burstMat.opacity=0.9; burstTimer=0.4;
+}
+
+// ===========================
+//   REMOTE PLAYER FACTORY
+// ===========================
+function createRemotePlayer(color){
+  const grp = new THREE.Group();
+  const c = color || 0xff6600;
+  const rMat  = new THREE.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:0.4,roughness:0.3,metalness:0.7});
+  const rMat2 = new THREE.MeshStandardMaterial({color:0x332200,roughness:0.6,metalness:0.4});
+  const rHead = new THREE.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:0.3,roughness:0.3,metalness:0.7});
+
+  const rb=box(0.56,0.9,0.46,rMat); grp.add(rb);
+  const rh=box(0.44,0.44,0.44,rHead); rh.position.y=0.67; grp.add(rh);
+  const reL=new THREE.Mesh(new THREE.SphereGeometry(0.07,6,6),eyeMat); reL.position.set(-0.12,0.67,0.22);
+  const reR=new THREE.Mesh(new THREE.SphereGeometry(0.07,6,6),eyeMat); reR.position.set( 0.12,0.67,0.22);
+  grp.add(reL,reR);
+  const rll=box(0.18,0.38,0.18,rMat2); rll.position.set(-0.18,-0.64,0); grp.add(rll);
+  const rrl=box(0.18,0.38,0.18,rMat2); rrl.position.set( 0.18,-0.64,0); grp.add(rrl);
+  const ral=box(0.15,0.36,0.15,rMat2); ral.position.set(-0.38,0.02,0); grp.add(ral);
+  const rar=box(0.15,0.36,0.15,rMat2); rar.position.set( 0.38,0.02,0); grp.add(rar);
+
+  // Name tag (sprite via canvas texture)
+  grp.userData = { ll:rll, rl:rrl, al:ral, ar:rar, rh, animT:0 };
+
+  scene.add(grp);
+  return grp;
+}
+
+function makeNameTag(name, color){
+  const cv = document.createElement('canvas');
+  cv.width=256; cv.height=64;
+  const ctx2d = cv.getContext('2d');
+  ctx2d.clearRect(0,0,256,64);
+  ctx2d.fillStyle = '#'+(color||0xff6600).toString(16).padStart(6,'0');
+  ctx2d.font = 'bold 28px Courier New';
+  ctx2d.textAlign='center'; ctx2d.textBaseline='middle';
+  ctx2d.fillText(name.toUpperCase().slice(0,12), 128, 32);
+  const tex = new THREE.CanvasTexture(cv);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthWrite:false}));
+  sp.scale.set(2.2,0.55,1);
+  sp.position.y = 1.35;
+  return sp;
+}
+
+function addRemotePlayer(id, data){
+  if(remotePlayers[id]) return;
+  const color = nextColor();
+  const grp = createRemotePlayer(color);
+  const tag = makeNameTag(data.name || 'PLAYER', color);
+  grp.add(tag);
+  grp.position.set(data.x||0, data.y||2, data.z||0);
+  remotePlayers[id] = { group:grp, target:{x:data.x||0,y:data.y||2,z:data.z||0,ry:0}, score:data.score||0, name:data.name||'PLAYER', color };
+  SFX.join();
+}
+
+function removeRemotePlayer(id){
+  if(!remotePlayers[id]) return;
+  scene.remove(remotePlayers[id].group);
+  delete remotePlayers[id];
+}
+
+function updateRemoteMesh(id, data){
+  const rp = remotePlayers[id];
+  if(!rp) return;
+  rp.target = data;
+  rp.score = data.score || rp.score;
+}
+
+function interpolateRemotePlayers(dt){
+  for(const id in remotePlayers){
+    const rp = remotePlayers[id];
+    const g = rp.group;
+    const t = rp.target;
+    // Smooth interpolation
+    g.position.x += (t.x - g.position.x) * Math.min(1, dt*14);
+    g.position.y += (t.y - g.position.y) * Math.min(1, dt*14);
+    g.position.z += (t.z - g.position.z) * Math.min(1, dt*14);
+    if(t.ry !== undefined){
+      let dy = t.ry - g.rotation.y;
+      while(dy>Math.PI) dy-=Math.PI*2; while(dy<-Math.PI) dy+=Math.PI*2;
+      g.rotation.y += dy * Math.min(1, dt*10);
+    }
+    // Simple walk animation for remotes
+    const ud = g.userData;
+    ud.animT = (ud.animT||0) + dt;
+    const spd = Math.sqrt((t.vx||0)**2+(t.vz||0)**2);
+    if(spd > 0.5){
+      const s = Math.sin(ud.animT*9)*0.45;
+      ud.ll.rotation.x=s; ud.rl.rotation.x=-s;
+      ud.al.rotation.x=-s*0.7; ud.ar.rotation.x=s*0.7;
+    } else {
+      ud.ll.rotation.x=ud.rl.rotation.x=ud.al.rotation.x=ud.ar.rotation.x=0;
+    }
+  }
+}
+
+// ===========================
+//   PLATFORMS
+// ===========================
+const platforms=[];
+let lastZ=0;
+
+function mkPlat(zStart){
+  const w=2.5+Math.random()*4.5, d=3+Math.random()*7, h=0.35;
+  const xOff=(Math.random()-.5)*8;
+  const yOff=-0.5+(Math.random()-.5)*4;
+  const gap=1.2+Math.random()*3.8;
+  const dangerChance = zStart < 80 ? 0 : Math.min(0.13, (zStart - 80) / 1000);
+  const isDanger=Math.random()<dangerChance;
+  const isMoving=!isDanger && Math.random()<0.2;
+  const bMat=isDanger?M.danger:isMoving?M.move:M.plat;
+  const eMat=isDanger?M.dangEdge:isMoving?M.moveEdge:M.platEdge;
+  const fw = isDanger ? Math.min(w, 2.8) : w;
+
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry(fw,h,d),bMat);
+  mesh.position.set(xOff,yOff,zStart+d/2);
+  mesh.castShadow=mesh.receiveShadow=true; scene.add(mesh);
+  const edge=new THREE.Mesh(new THREE.BoxGeometry(fw,0.06,d),eMat);
+  edge.position.set(xOff,yOff+h/2+0.03,zStart+d/2); scene.add(edge);
+  const tL=new THREE.Mesh(new THREE.BoxGeometry(0.07,h*0.4,d),eMat);
+  tL.position.set(xOff-fw/2,yOff,zStart+d/2); scene.add(tL);
+  const tR=new THREE.Mesh(new THREE.BoxGeometry(0.07,h*0.4,d),eMat);
+  tR.position.set(xOff+fw/2,yOff,zStart+d/2); scene.add(tR);
+  let ptLight=null;
+  if(isDanger){ ptLight=new THREE.PointLight(0xff2200,2,9); ptLight.position.set(xOff,yOff+1,zStart+d/2); scene.add(ptLight); }
+  else if(isMoving){ ptLight=new THREE.PointLight(0x0088ff,1.5,8); ptLight.position.set(xOff,yOff-0.5,zStart+d/2); scene.add(ptLight); }
+  const p={mesh,edge,tL,tR,ptLight,x:xOff,y:yOff,w:fw,d,h,zStart,zEnd:zStart+d,isDanger,isMoving,origX:xOff,
+    mDir:Math.random()>.5?1:-1, mRange:1.5+Math.random()*2, mSpd:1.2+Math.random()*2};
+  platforms.push(p);
+  lastZ=zStart+d+gap;
+  return p;
+}
+
+function removePlat(p){
+  scene.remove(p.mesh,p.edge,p.tL,p.tR);
+  if(p.ptLight) scene.remove(p.ptLight);
+}
+
+function initPlatforms(){
+  platforms.forEach(removePlat); platforms.length=0; lastZ=-5;
+  const sm=new THREE.Mesh(new THREE.BoxGeometry(7,0.4,12),M.plat);
+  sm.position.set(0,0,-9); sm.receiveShadow=true; scene.add(sm);
+  const se=new THREE.Mesh(new THREE.BoxGeometry(7,0.06,12),M.platEdge);
+  se.position.set(0,0.23,-9); scene.add(se);
+  platforms.push({mesh:sm,edge:se,tL:null,tR:null,ptLight:null,x:0,y:0,w:7,d:12,h:0.4,zStart:-15,zEnd:-3,isDanger:false,isMoving:false,origX:0,mDir:1,mRange:0,mSpd:0});
+  for(let i=0;i<22;i++) mkPlat(lastZ);
+}
+
+// ===========================
+//   PLAYER STATE
+// ===========================
+const ps={x:0,y:2,z:-8,vx:0,vy:0,vz:0,onGround:false,jumpCount:0,coyote:0,wasGround:false,animT:0,stepT:0};
+let score=0,bestScore=0,dist=0,isAlive=false;
+
+function resetGame(){
+  ps.x=0; ps.y=2; ps.z=-8;
+  ps.vx=0; ps.vy=0; ps.vz=0;
+  ps.onGround=false; ps.jumpCount=0; ps.coyote=0;
+  ps.wasGround=false; ps.animT=0; ps.stepT=0;
+  score=0; dist=0; trailBuf.length=0;
+  updateHUD();
+}
+
+// ===========================
+//   INPUT
+// ===========================
+const keys={};
+document.addEventListener('keydown',e=>{ keys[e.code]=true; });
+document.addEventListener('keyup',  e=>{ keys[e.code]=false; });
+
+let joyX=0,joyZ=0,joyActive=false,joyId=null;
+const joyBase=document.getElementById('joyBase');
+const joyKnob=document.getElementById('joyKnob');
+const JR=44;
+
+function calcJoy(cx,cy){
+  const r=joyBase.getBoundingClientRect();
+  let dx=cx-(r.left+r.width/2), dy=cy-(r.top+r.height/2);
+  const len=Math.sqrt(dx*dx+dy*dy);
+  if(len>JR){dx*=JR/len; dy*=JR/len;}
+  joyX = -dx/JR;  // fixed: right stick → right player
+  joyZ = -dy/JR;
+  joyKnob.style.transform=`translate(${dx}px,${dy}px)`;
+}
+
+joyBase.addEventListener('touchstart',e=>{
+  e.preventDefault(); ensureAudio();
+  const t=e.changedTouches[0]; joyId=t.identifier; joyActive=true;
+  calcJoy(t.clientX,t.clientY);
+},{passive:false});
+
+document.addEventListener('touchmove',e=>{
+  for(const t of e.changedTouches){
+    if(t.identifier===joyId){ e.preventDefault(); calcJoy(t.clientX,t.clientY); }
+  }
+},{passive:false});
+
+document.addEventListener('touchend',e=>{
+  for(const t of e.changedTouches){
+    if(t.identifier===joyId){ joyActive=false; joyX=0; joyZ=0; joyId=null; joyKnob.style.transform='translate(0px,0px)'; }
+  }
+});
+
+function tryJump(){
+  if(!isAlive) return;
+  ensureAudio();
+  const can=ps.onGround||ps.coyote>0||ps.jumpCount<2;
+  if(!can) return;
+  const isDouble=ps.jumpCount>=1&&!ps.onGround&&ps.coyote<=0;
+  ps.vy = isDouble?8:9;
+  ps.onGround=false; ps.coyote=0; ps.jumpCount++;
+  doBurst(ps.x,ps.y-0.55,ps.z);
+  if(isDouble) SFX.dblJump(); else SFX.jump();
+}
+
+document.getElementById('jumpBtn').addEventListener('touchstart',e=>{e.preventDefault();tryJump();},{passive:false});
+document.addEventListener('keydown',e=>{ if((e.code==='Space'||e.code==='KeyW'||e.code==='ArrowUp')&&!e.repeat) tryJump(); });
+
+// ===========================
+//   HUD
+// ===========================
+const scoreEl=document.getElementById('scoreVal');
+const distEl=document.getElementById('distVal');
+const bestEl=document.getElementById('bestVal');
+const speedBar=document.getElementById('speedBar');
+const flashEl=document.getElementById('flash');
+const onlineCountEl=document.getElementById('onlineCount');
+const pingEl=document.getElementById('pingEl');
+const leaderboardEl=document.getElementById('leaderboard');
+const lbRowsEl=document.getElementById('lbRows');
+
+function updateHUD(){
+  scoreEl.textContent=score; distEl.textContent=Math.floor(dist)+'m'; bestEl.textContent=bestScore;
+  const spd=Math.min(100,(Math.sqrt(ps.vx*ps.vx+ps.vz*ps.vz)/8)*100);
+  speedBar.style.width=spd+'%';
+}
+function doFlash(cls){ flashEl.className=cls; setTimeout(()=>{flashEl.className='';},180); }
+
+function updateLeaderboard(){
+  const all = [];
+  // Me
+  all.push({ name: myName, score, me: true });
+  // Others
+  for(const id in remotePlayers){
+    all.push({ name: remotePlayers[id].name, score: remotePlayers[id].score, me: false });
+  }
+  all.sort((a,b)=>b.score-a.score);
+  lbRowsEl.innerHTML = all.slice(0,6).map(p=>
+    `<div class="lb-row${p.me?' me':''}">
+      <span class="lb-name">${p.name}</span>
+      <span class="lb-score">${p.score}</span>
+    </div>`
+  ).join('');
+}
+
+// ===========================
+//   SOCKET.IO — MULTIPLAYER
+// ===========================
+function initSocket(){
+  try {
+    socket = io(SERVER_URL, {
+      transports: ['websocket','polling'],
+      reconnectionDelay: 2000,
+      reconnectionAttempts: 10,
+    });
+  } catch(e) {
+    setConnStatus('offline');
+    return;
+  }
+
+  socket.on('connect', ()=>{
+    isConnected = true;
+    myId = socket.id;
+    setConnStatus('connected');
+    // Tell server who we are
+    socket.emit('join', { name: myName });
+    // Start ping loop
+    setInterval(()=>{ pingStart=Date.now(); socket.emit('ping'); }, 3000);
+  });
+
+  socket.on('disconnect', ()=>{
+    isConnected = false;
+    setConnStatus('offline');
+  });
+
+  socket.on('pong', ()=>{
+    pingMs = Date.now() - pingStart;
+    pingEl.textContent = `Ping: ${pingMs}ms`;
+  });
+
+  // Server sends current room state on join
+  socket.on('roomState', (players)=>{
+    for(const id in players){
+      if(id === socket.id) continue;
+      addRemotePlayer(id, players[id]);
+    }
+    updateOnlineCount();
+    updateLeaderboard();
+  });
+
+  // Another player joined
+  socket.on('playerJoined', (data)=>{
+    addRemotePlayer(data.id, data);
+    updateOnlineCount();
+    updateLeaderboard();
+  });
+
+  // Player moved
+  socket.on('playerMoved', (data)=>{
+    updateRemoteMesh(data.id, data);
+    updateLeaderboard();
+  });
+
+  // Player left
+  socket.on('playerLeft', (id)=>{
+    removeRemotePlayer(id);
+    updateOnlineCount();
+    updateLeaderboard();
+  });
+
+  // Player died (for death notification)
+  socket.on('playerDied', (id)=>{
+    // Could show death effect at remote player's last known position
+    if(remotePlayers[id]){
+      const p = remotePlayers[id].group.position;
+      doBurst(p.x, p.y, p.z);
+    }
+  });
+}
+
+function setConnStatus(s){
+  const el = document.getElementById('connStatus');
+  el.className = s;
+  el.textContent = s==='connected' ? '● Connected' : s==='connecting' ? '○ Connecting…' : '✕ Offline';
+}
+
+function updateOnlineCount(){
+  const count = Object.keys(remotePlayers).length + 1;
+  onlineCountEl.textContent = count;
+}
+
+// Throttled position emit — 20 times per second
+let lastEmit = 0;
+function emitPosition(){
+  if(!isConnected || !isAlive) return;
+  const now = Date.now();
+  if(now - lastEmit < 50) return; // 20hz
+  lastEmit = now;
+  socket.emit('move', {
+    x: ps.x, y: ps.y, z: ps.z,
+    vx: ps.vx, vz: ps.vz,
+    ry: playerGroup.rotation.y,
+    score, dist: Math.floor(dist),
+    name: myName,
+  });
+}
+
+// ===========================
+//   GAME START / DIE
+// ===========================
+document.getElementById('startBtn').addEventListener('click', startGame);
+document.getElementById('startBtn').addEventListener('touchend', e=>{ e.preventDefault(); startGame(); });
+
+function startGame(){
+  ensureAudio();
+  myName = (document.getElementById('nameInput').value.trim() || 'PLAYER').toUpperCase().slice(0,12);
+  if(isConnected) socket.emit('join', { name: myName });
+  document.getElementById('overlay').classList.add('hidden');
+  document.getElementById('leaderboard').style.display = 'block';
+  initPlatforms(); resetGame(); isAlive=true;
+}
+
+function die(){
+  if(!isAlive) return; isAlive=false;
+  SFX.death(); doFlash('red');
+  if(isConnected) socket.emit('died', { score });
+  if(score>bestScore) bestScore=score;
+  setTimeout(()=>{
+    const ov=document.getElementById('overlay');
+    ov.querySelector('h1').innerHTML='GAME <em>OVER</em>';
+    document.getElementById('chint').style.display='none';
+    document.getElementById('nameBox').style.display='none';
+    document.getElementById('scoreBoard').style.display='block';
+    document.getElementById('sbScore').textContent=score;
+    document.getElementById('sbBest').textContent=bestScore;
+    document.getElementById('startBtn').textContent='TRY AGAIN';
+    ov.classList.remove('hidden');
+  },700);
+}
+
+// ===========================
+//   PHYSICS
+// ===========================
+const GRAV=-22, MAX_FALL=-32;
+const HSPD=6.5, HMAX=7.5;
+const FRIC_GND=10, FRIC_AIR=2.5;
+
+// ===========================
+//   UPDATE
+// ===========================
+let lastTime=0;
+
+function update(dt){
+  if(!isAlive) return;
+  ps.animT+=dt;
+
+  // INPUT
+  let iX=0, iZ=0;
+  if(keys['ArrowLeft']||keys['KeyA'])  iX-=1;
+  if(keys['ArrowRight']||keys['KeyD']) iX+=1;
+  if(keys['ArrowUp']||keys['KeyW'])    iZ+=1;
+  if(keys['ArrowDown']||keys['KeyS'])  iZ-=1;
+  if(joyActive){ iX=joyX; iZ=joyZ; }
+  const il=Math.sqrt(iX*iX+iZ*iZ); if(il>1){iX/=il;iZ/=il;}
+
+  // HORIZONTAL PHYSICS
+  const fric=ps.onGround?FRIC_GND:FRIC_AIR;
+  ps.vx+=(iX*HSPD - ps.vx)*fric*dt;
+  ps.vz+=(iZ*HSPD - ps.vz)*fric*dt;
+  ps.vx=Math.max(-HMAX,Math.min(HMAX,ps.vx));
+  ps.vz=Math.max(-HMAX,Math.min(HMAX,ps.vz));
+
+  // GRAVITY
+  ps.vy=Math.max(MAX_FALL, ps.vy+GRAV*dt);
+
+  // INTEGRATE
+  ps.x+=ps.vx*dt;
+  ps.y+=ps.vy*dt;
+  ps.z+=ps.vz*dt;
+
+  if(ps.x>15){ ps.x=15; ps.vx=Math.min(0,ps.vx); }
+  if(ps.x<-15){ ps.x=-15; ps.vx=Math.max(0,ps.vx); }
+
+  // COYOTE
+  if(ps.onGround) ps.coyote=0.13;
+  else ps.coyote=Math.max(0,ps.coyote-dt);
+
+  const prevGround=ps.onGround;
+  ps.onGround=false;
+
+  // COLLISIONS
+  for(const p of platforms){
+    if(p.isMoving){
+      p.x=p.origX+Math.sin(ps.animT*p.mSpd)*p.mRange;
+      p.mesh.position.x=p.x;
+      p.edge.position.x=p.x;
+      if(p.tL) p.tL.position.x=p.x-p.w/2;
+      if(p.tR) p.tR.position.x=p.x+p.w/2;
+      if(p.ptLight) p.ptLight.position.x=p.x;
+    }
+    if(ps.z+0.28<p.zStart||ps.z-0.28>p.zEnd) continue;
+    if(ps.x+0.28<p.x-p.w/2||ps.x-0.28>p.x+p.w/2) continue;
+    const top=p.y+p.h/2;
+    const feet=ps.y-0.55;
+    if(feet<=top+0.2 && feet>=top-0.65 && ps.vy<=0.05){
+      ps.y=top+0.55; ps.vy=0; ps.onGround=true; ps.jumpCount=0;
+      if(p.isDanger){ SFX.danger(); die(); return; }
+      if(p.isMoving && prevGround){
+        ps.x+=Math.cos(ps.animT*p.mSpd)*p.mRange*p.mSpd*dt*0.5;
+      }
+    }
+  }
+
+  if(ps.onGround&&!prevGround){ SFX.land(); doFlash('cyan'); }
+
+  const spd2d=Math.sqrt(ps.vx*ps.vx+ps.vz*ps.vz);
+  if(ps.onGround&&spd2d>0.5){ ps.stepT-=dt; if(ps.stepT<=0){SFX.step();ps.stepT=0.3;} }
+  else ps.stepT=0;
+
+  // SCORE
+  const prev=dist;
+  dist=Math.max(dist,ps.z+8);
+  const mi=Math.floor(dist/10)-Math.floor(prev/10);
+  if(mi>0){ score+=mi*20; SFX.score(); }
+  if(Math.floor(dist/60)>Math.floor(prev/60)) SFX.milestone();
+  updateHUD();
+  updateLeaderboard();
+
+  // DEATH
+  if(ps.y<-28){ die(); return; }
+
+  // GENERATE / CLEAN
+  while(lastZ<ps.z+110) mkPlat(lastZ);
+  for(let i=platforms.length-1;i>=0;i--){
+    if(platforms[i].zEnd<ps.z-35){ removePlat(platforms[i]); platforms.splice(i,1); }
+  }
+
+  // PLAYER MESH
+  playerGroup.position.set(ps.x,ps.y,ps.z);
+  const tX=-ps.vz*0.04, tZ=-ps.vx*0.1;
+  playerGroup.rotation.x+=(tX-playerGroup.rotation.x)*0.15;
+  playerGroup.rotation.z+=(tZ-playerGroup.rotation.z)*0.15;
+
+  if(spd2d>0.5){
+    const targetY=Math.atan2(ps.vx,ps.vz);
+    let dy=targetY-playerGroup.rotation.y;
+    while(dy>Math.PI)dy-=Math.PI*2; while(dy<-Math.PI)dy+=Math.PI*2;
+    playerGroup.rotation.y+=dy*0.15;
+  }
+
+  if(ps.onGround&&spd2d>0.4){
+    const s=Math.sin(ps.animT*9)*0.45;
+    legL.rotation.x=s; legR.rotation.x=-s;
+    armL.rotation.x=-s*0.7; armR.rotation.x=s*0.7;
+  } else if(!ps.onGround){
+    legL.rotation.x=-0.4; legR.rotation.x=0.2;
+    armL.rotation.x=-0.55; armR.rotation.x=0.25;
+  } else {
+    legL.rotation.x=legR.rotation.x=armL.rotation.x=armR.rotation.x=0;
+  }
+  head.position.y=0.67+(ps.onGround?Math.abs(Math.sin(ps.animT*9))*0.04:0.06);
+
+  // TRAIL
+  trailBuf.unshift({x:ps.x,y:ps.y-0.3,z:ps.z});
+  if(trailBuf.length>TRAIL_LEN) trailBuf.pop();
+  for(let i=0;i<TRAIL_LEN;i++){
+    const b=trailBuf[i]||{x:ps.x,y:ps.y,z:ps.z};
+    trailPosArr[i*3]=b.x; trailPosArr[i*3+1]=b.y; trailPosArr[i*3+2]=b.z;
+  }
+  trailGeo.attributes.position.needsUpdate=true;
+
+  // BURST PARTICLES
+  burstTimer-=dt;
+  if(burstTimer<=0) burstMat.opacity=Math.max(0,burstMat.opacity-dt*3);
+
+  // LIGHTS
+  pLight.position.set(ps.x,ps.y+1,ps.z);
+  dirLight.position.set(ps.x+10,ps.y+20,ps.z-10);
+  dirLight.target.position.set(ps.x,ps.y,ps.z);
+
+  // CAMERA
+  const camX=ps.x*0.28;
+  const camY=ps.y+3.8+Math.min(2.5,Math.abs(ps.vy)*0.06);
+  const camZ=ps.z-10;
+  camera.position.x+=(camX-camera.position.x)*0.1;
+  camera.position.y+=(camY-camera.position.y)*0.1;
+  camera.position.z+=(camZ-camera.position.z)*0.1;
+  camera.lookAt(ps.x*0.1, ps.y+0.5, ps.z+8);
+
+  // EMIT POSITION TO SERVER
+  emitPosition();
+
+  // INTERPOLATE REMOTE PLAYERS
+  interpolateRemotePlayers(dt);
+}
+
+function loop(t){
+  requestAnimationFrame(loop);
+  const dt=Math.min((t-lastTime)/1000,0.05);
+  lastTime=t;
+  update(dt);
+  renderer.render(scene,camera);
+}
+
+window.addEventListener('resize',()=>{
+  renderer.setSize(innerWidth,innerHeight);
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+});
+
+// ===========================
+//   BOOT
+// ===========================
+setConnStatus('connecting');
+initSocket();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
